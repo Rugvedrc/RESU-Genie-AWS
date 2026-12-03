@@ -1,4 +1,9 @@
-# RESU-GENIE — AI Resume Intelligence Platform
+# ResuGenie: AI Resume Parser, ATS Scorer and RAG Chat on AWS Bedrock
+
+<!-- overview -->
+**ResuGenie is a resume intelligence platform** that parses PDF/DOCX resumes, scores them, compares them with job descriptions and answers questions using retrieval-augmented generation (RAG). Built with Flask, React, Amazon Bedrock, OpenSearch Serverless, SQS, DynamoDB, S3 and ECS.
+
+<!-- /overview -->
 
 > **A production-grade, AWS-native full-stack application** that uploads, parses, scores, and enables RAG chat on any resume — powered by AWS Bedrock AI, OpenSearch vector search, SQS async processing, and a modern React frontend with dark/light mode.
 
@@ -1018,3 +1023,23 @@ Old CSS variable names (`--text-primary`, `--text-secondary`, `--text-muted`, `-
 ---
 
 *Built with AWS Bedrock · OpenSearch Serverless · ECS Fargate · React · Vite*
+
+## FAQ
+
+### What does ResuGenie do?
+
+It turns a resume into structured data, gives 10 scores, checks fit against a job description, and supports RAG chat with source citations.
+
+### Which LLM and embeddings does it use?
+
+Claude 3 Sonnet and Titan Text Embeddings v2 through Amazon Bedrock.
+
+### Does it need AWS keys in production?
+
+No. ECS task roles provide temporary credentials. Local development uses your own AWS credentials.
+
+## Author
+
+Built by **[Rugved Rajesh Chandekar](https://rugved.me/)** ([@Rugvedrc](https://github.com/Rugvedrc)), AI/ML and backend engineer in Bengaluru, India.
+
+[Website](https://rugved.me/) · [LinkedIn](https://linkedin.com/in/rugvedchandekar) · [Google Scholar](https://scholar.google.co.in/citations?user=ujRXbHoAAAAJ&hl=en) · [ORCID](https://orcid.org/0009-0009-4584-0541)
