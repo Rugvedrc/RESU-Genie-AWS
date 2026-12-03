@@ -29,15 +29,16 @@ TASK_DEF = {
                 }
             },
             "secrets": [
-                {"name": "OPENAI_API_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:resu-genie/openai-api-key"},
-                {"name": "PINECONE_API_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:resu-genie/pinecone-api-key"}
+                {"name": "QDRANT_API_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:resu-genie/qdrant-api-key"}
             ],
             "environment": [
                 {"name": "DEMO_MODE", "value": "false"},
                 {"name": "AWS_REGION", "value": "us-east-1"},
                 {"name": "S3_BUCKET_NAME", "value": "resu-genie-resumes"},
                 {"name": "DYNAMODB_TABLE_NAME", "value": "resu-genie-metadata"},
-                {"name": "PINECONE_INDEX_NAME", "value": "resu-genie-index"},
+                {"name": "BEDROCK_LLM_MODEL", "value": "amazon.nova-lite-v1:0"},
+                {"name": "QDRANT_URL", "value": "https://YOUR_QDRANT_HOST:6333"},
+                {"name": "QDRANT_COLLECTION", "value": "resu-genie-vectors"},
                 {"name": "APP_ENV", "value": "production"},
                 {"name": "APP_PORT", "value": "5000"}
             ],

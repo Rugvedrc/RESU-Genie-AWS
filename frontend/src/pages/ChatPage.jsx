@@ -207,7 +207,7 @@ export default function ChatPage() {
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                             <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} className="pulse-dot" />
-                            AI Active · RAG-powered · Bedrock Titan Embed v2 + OpenSearch k-NN
+                            AI Active · RAG-powered · Bedrock Titan Embed v2 + Qdrant search
                         </div>
                     </div>
                 </div>
@@ -315,7 +315,7 @@ export default function ChatPage() {
                     </button>
                 </div>
                 <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
-                    Bedrock Titan Embed v2 → OpenSearch k-NN → Claude 3 Sonnet
+                    Bedrock Titan Embed v2 → Qdrant search → Amazon Nova
                 </div>
             </div>
 

@@ -44,25 +44,16 @@
             "Resource": "arn:aws:dynamodb:us-east-1:ACCOUNT_ID:table/resu-genie-metadata"
         },
         {
-            "_comment": "Bedrock: Worker calls Claude (parse) and Titan (embed). Both needed.",
+            "_comment": "Bedrock: Worker calls Amazon Nova (parse) and Titan (embed). Both needed.",
             "Sid": "BedrockFullAccess",
             "Effect": "Allow",
             "Action": [
                 "bedrock:InvokeModel"
             ],
             "Resource": [
-                "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-sonnet-20240229-v1:0",
+                "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0",
                 "arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v2:0"
             ]
-        },
-        {
-            "_comment": "OpenSearch: Worker indexes (write) chunks. Needs write access.",
-            "Sid": "OpenSearchWrite",
-            "Effect": "Allow",
-            "Action": [
-                "aoss:APIAccessAll"
-            ],
-            "Resource": "arn:aws:aoss:us-east-1:ACCOUNT_ID:collection/*"
         }
     ]
 }

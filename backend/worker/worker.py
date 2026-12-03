@@ -13,8 +13,8 @@ Worker flow:
   2. For each message:
      a. Download file from S3
      b. Extract text (PDF/DOCX)
-     c. Parse with Bedrock (Claude 3 Sonnet)
-     d. Embed chunks with Titan → store in OpenSearch
+     c. Parse with Bedrock (Amazon Nova)
+     d. Embed chunks with Titan → store in Qdrant
      e. Save full result JSON to S3
      f. Update DynamoDB status → 'complete'
      g. Delete message from SQS (ack)
@@ -25,7 +25,6 @@ IAM permissions needed for the ECS Worker Task Role:
   - s3:GetObject (raw/), s3:PutObject (results/)
   - dynamodb:PutItem, dynamodb:UpdateItem
   - bedrock:InvokeModel
-  - es:ESHttpPost, es:ESHttpPut (OpenSearch)
 """
 
 import os
@@ -97,13 +96,13 @@ def process_job(job: dict) -> None:
         raw_text = extract_text(tmp_path, ext)
         print(f"[Worker] Extracted {len(raw_text)} chars of text")
 
-        # 3. Parse with Bedrock (Claude)
+        # 3. Parse with Bedrock (Amazon Nova)
         parsed = parse_resume_with_llm(raw_text)
         print(f"[Worker] Parsed. Overall score: {parsed.get('scores', {}).get('overall', 'N/A')}")
 
-        # 4. Embed + store in OpenSearch
+        # 4. Embed + store in Qdrant
         store_embeddings(resume_id, raw_text, get_embedding)
-        print(f"[Worker] Embeddings stored in OpenSearch")
+        print(f"[Worker] Embeddings stored in Qdrant")
 
         # 5. Build full result
         result = {

@@ -15,7 +15,7 @@ const FEATURES = [
     },
     {
         icon: MessageSquare, title: 'Chat with Resume', tag: 'RAG · Vector',
-        desc: 'Ask anything. OpenSearch k-NN retrieval + Bedrock Claude 3 Sonnet delivers instant answers.',
+        desc: 'Ask anything. Qdrant search retrieval + Amazon Nova on Bedrock delivers instant answers.',
         color: '#00d4b4', color2: '#22d3ee',
     },
     {
@@ -30,7 +30,7 @@ const FEATURES = [
     },
     {
         icon: Cpu, title: 'AWS Bedrock AI', tag: 'IAM Auth',
-        desc: 'Claude 3 Sonnet parses. Titan Embeddings v2 generates 1024-dim vectors. No OpenAI keys.',
+        desc: 'Amazon Nova parses. Titan Embeddings v2 generates 1024-dim vectors. No OpenAI keys.',
         color: '#f5a623', color2: '#fb923c',
     },
     {
@@ -207,7 +207,7 @@ export default function LandingPage() {
                         animation: 'pulse-glow 4s ease-in-out infinite',
                     }}>
                         <Sparkles size={12} />
-                        Bedrock · OpenSearch · SQS · ECS Fargate
+                        Bedrock · Qdrant · SQS · ECS Fargate
                     </div>
 
                     {/* Main heading */}
@@ -460,7 +460,7 @@ export default function LandingPage() {
                         maxWidth: 580, margin: '24px auto 0', lineHeight: 1.7,
                     }}>
                         Frontend uploads directly to S3 via presigned URL. API publishes a job to SQS.
-                        ECS Worker consumes it, runs Bedrock, indexes to OpenSearch, writes to DynamoDB.
+                        ECS Worker consumes it, runs Bedrock, indexes to Qdrant, writes to DynamoDB.
                         No file bytes flow through the API server.
                     </p>
                 </div>
@@ -503,7 +503,7 @@ export default function LandingPage() {
                                 lineHeight: 1.7, maxWidth: 420, margin: '0 auto 36px',
                             }}>
                                 Upload a PDF or DOCX resume and the full AWS pipeline kicks in —
-                                Bedrock parses, Titan embeds, OpenSearch indexes, DynamoDB stores.
+                                Bedrock parses, Titan embeds, Qdrant indexes, DynamoDB stores.
                             </p>
 
                             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>

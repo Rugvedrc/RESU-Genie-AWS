@@ -3,7 +3,7 @@ AWS Bedrock Service — LLM + Embeddings
 Replaces OpenAI. Uses IAM auth (no API key).
 
 Models used:
-  LLM:        anthropic.claude-3-sonnet-20240229-v1:0
+  LLM:        amazon.nova-lite-v1:0
   Embeddings: amazon.titan-embed-text-v2:0
 
 In production (ECS), credentials come from the ECS Task Role
@@ -15,7 +15,7 @@ import json
 import boto3
 
 AWS_REGION = os.getenv('AWS_REGION', 'us-east-1')
-LLM_MODEL = os.getenv('BEDROCK_LLM_MODEL', 'anthropic.claude-3-sonnet-20240229-v1:0')
+LLM_MODEL = os.getenv('BEDROCK_LLM_MODEL', 'amazon.nova-lite-v1:0')
 EMBED_MODEL = os.getenv('BEDROCK_EMBEDDING_MODEL', 'amazon.titan-embed-text-v2:0')
 
 
@@ -24,6 +24,55 @@ def _bedrock_client():
     Credentials: IAM task role in ECS, ~/.aws/credentials locally.
     """
     return boto3.client('bedrock-runtime', region_name=AWS_REGION)
+
+
+def invoke_llm(messages: list, max_tokens: int, temperature: float, system: str = None) -> dict:
+    """
+    Call the configured Bedrock LLM (Amazon Nova by default) with the Converse API.
+    messages: [{"role": "user"|"assistant", "content": "text"}, ...]
+    """
+    request = {
+        "modelId": LLM_MODEL,
+        "messages": [
+            {"role": m["role"], "content": [{"text": m["content"]}]}
+            for m in messages
+        ],
+        "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
+    }
+    if system:
+        request["system"] = [{"text": system}]
+    response = _bedrock_client().converse(**request)
+    blocks = response["output"]["message"]["content"]
+    return {
+        "text": "".join(b.get("text", "") for b in blocks),
+        "usage": response.get("usage", {}),
+    }
+
+
+def extract_json(content: str) -> dict:
+    """Parse the JSON object in a reply, ignoring code fences or extra prose."""
+    start, end = content.find('{'), content.rfind('}') + 1
+    if start == -1 or end <= start:
+        raise ValueError("Model response did not contain a JSON object")
+    return json.loads(content[start:end])
+
+
+def _clean_history(history: list, limit: int = 10) -> list:
+    """Converse needs turns that start with the user and strictly alternate."""
+    cleaned = []
+    for turn in history[-limit:]:
+        role, content = turn.get("role"), (turn.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        if not cleaned and role != "user":
+            continue
+        if cleaned and cleaned[-1]["role"] == role:
+            cleaned[-1] = {"role": role, "content": cleaned[-1]["content"] + "\n\n" + content}
+        else:
+            cleaned.append({"role": role, "content": content})
+    if cleaned and cleaned[-1]["role"] == "user":
+        cleaned.pop()  # the new question is appended as the next user turn
+    return cleaned
 
 
 # ==========================
@@ -90,34 +139,13 @@ Score all dimensions from 0–100 based on the resume quality. Return only valid
 
 
 def parse_resume_with_llm(raw_text: str) -> dict:
-    """
-    Send resume text to Claude 3 Sonnet and get structured JSON back.
-    """
-    client = _bedrock_client()
-    body = json.dumps({
-        "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": 4096,
-        "temperature": 0.1,
-        "messages": [
-            {
-                "role": "user",
-                "content": f"{PARSE_PROMPT}\n\nResume text:\n{raw_text[:8000]}"
-            }
-        ]
-    })
-    response = client.invoke_model(
-        modelId=LLM_MODEL,
-        contentType='application/json',
-        accept='application/json',
-        body=body
+    """Send resume text to Amazon Nova and get structured JSON back."""
+    reply = invoke_llm(
+        [{"role": "user", "content": f"{PARSE_PROMPT}\n\nResume text:\n{raw_text[:8000]}"}],
+        max_tokens=4096,
+        temperature=0.1,
     )
-    result = json.loads(response['body'].read())
-    content = result['content'][0]['text']
-
-    # Extract JSON from response (Claude may add minor surrounding text)
-    start = content.find('{')
-    end = content.rfind('}') + 1
-    return json.loads(content[start:end])
+    return extract_json(reply["text"])
 
 
 # ==========================
@@ -132,51 +160,27 @@ Format your response using markdown for clarity."""
 
 def chat_with_context(message: str, context_chunks: list, history: list) -> dict:
     """
-    Generate a RAG-based response using Claude 3 Sonnet.
-    context_chunks: retrieved from OpenSearch vector search.
+    Generate a RAG-based response using Amazon Nova.
+    context_chunks: retrieved from Qdrant vector search.
     history: previous conversation turns.
     """
-    client = _bedrock_client()
-
     # Build context string
     context = "\n\n---\n\n".join([
         f"[Relevance: {c.get('score', 'N/A')}]\n{c['text']}"
         for c in context_chunks
     ])
 
-    # Build messages list
-    messages = []
-
-    # Inject history (last 10 turns)
-    for turn in history[-10:]:
-        messages.append({"role": turn['role'], "content": turn['content']})
-
-    # Current user message with injected context
-    messages.append({
+    messages = _clean_history(history) + [{
         "role": "user",
         "content": f"Resume Context:\n{context}\n\nQuestion: {message}"
-    })
-
-    body = json.dumps({
-        "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": 1024,
-        "temperature": 0.3,
-        "system": CHAT_SYSTEM_PROMPT,
-        "messages": messages
-    })
-    response = client.invoke_model(
-        modelId=LLM_MODEL,
-        contentType='application/json',
-        accept='application/json',
-        body=body
-    )
-    result = json.loads(response['body'].read())
+    }]
+    reply = invoke_llm(messages, max_tokens=1024, temperature=0.3, system=CHAT_SYSTEM_PROMPT)
 
     return {
-        "content": result['content'][0]['text'],
+        "content": reply["text"],
         "sources": [
             {"section": c.get("section", "Resume"), "relevance": round(c.get("score", 0), 3)}
             for c in context_chunks[:3]
         ],
-        "usage": result.get('usage', {})
+        "usage": reply["usage"]
     }

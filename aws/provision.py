@@ -9,13 +9,13 @@ What it creates:
   S3 bucket (versioned, encrypted, private)
   DynamoDB table (PAY_PER_REQUEST, 90-day TTL)
   SQS queue + DLQ (with redrive policy)
-  OpenSearch Serverless collection + index (vector search)
+  Qdrant collection + payload index (if QDRANT_URL is set)
   Logs all ARNs for use in task definitions
 """
 
 import os
+import sys
 import json
-import time
 import boto3
 from dotenv import load_dotenv
 
@@ -26,7 +26,6 @@ S3_BUCKET     = os.getenv('S3_BUCKET_NAME', 'resu-genie-resumes')
 DYNAMO_TABLE  = os.getenv('DYNAMODB_TABLE_NAME', 'resu-genie-metadata')
 SQS_NAME      = os.getenv('SQS_QUEUE_NAME', 'resu-genie-jobs')
 DLQ_NAME      = os.getenv('SQS_DLQ_NAME', 'resu-genie-jobs-dlq')
-OS_COLLECTION = 'resu-genie-vectors'
 
 sess = boto3.session.Session(region_name=REGION)
 account_id = sess.client('sts').get_caller_identity()['Account']
@@ -109,97 +108,18 @@ def provision_sqs():
     return queue_url
 
 
-def provision_opensearch():
-    """
-    Creates an OpenSearch Serverless collection for vector search.
-    Note: AOSS requires access policies before you can use the collection.
-    This creates the minimum required policies.
-    """
-    aoss = sess.client('opensearchserverless')
-    print("\n[OpenSearch Serverless] Creating collection...")
-
-    # Encryption policy (required)
-    try:
-        aoss.create_security_policy(
-            name=f'{OS_COLLECTION}-enc',
-            type='encryption',
-            policy=json.dumps({
-                'Rules': [{'ResourceType': 'collection', 'Resource': [f'collection/{OS_COLLECTION}']}],
-                'AWSOwnedKey': True
-            })
-        )
-    except aoss.exceptions.ConflictException:
-        pass
-
-    # Network policy — public (change to VPC for production)
-    try:
-        aoss.create_security_policy(
-            name=f'{OS_COLLECTION}-net',
-            type='network',
-            policy=json.dumps([{
-                'Rules': [
-                    {'ResourceType': 'collection', 'Resource': [f'collection/{OS_COLLECTION}']},
-                    {'ResourceType': 'dashboard', 'Resource': [f'collection/{OS_COLLECTION}']}
-                ],
-                'AllowFromPublic': True
-            }])
-        )
-    except aoss.exceptions.ConflictException:
-        pass
-
-    # Data access policy — allow API + Worker task roles
-    data_policy = [{
-        'Rules': [
-            {
-                'ResourceType': 'index',
-                'Resource': [f'index/{OS_COLLECTION}/*'],
-                'Permission': [
-                    'aoss:CreateIndex', 'aoss:ReadDocument', 'aoss:UpdateIndex',
-                    'aoss:DescribeIndex', 'aoss:WriteDocument', 'aoss:DeleteDocument'
-                ]
-            },
-            {
-                'ResourceType': 'collection',
-                'Resource': [f'collection/{OS_COLLECTION}'],
-                'Permission': ['aoss:CreateCollectionItems', 'aoss:DescribeCollectionItems', 'aoss:UpdateCollectionItems']
-            }
-        ],
-        'Principal': [
-            f'arn:aws:iam::{account_id}:role/resu-genie-api-task-role',
-            f'arn:aws:iam::{account_id}:role/resu-genie-worker-task-role'
-        ]
-    }]
-    try:
-        aoss.create_access_policy(
-            name=f'{OS_COLLECTION}-access',
-            type='data',
-            policy=json.dumps(data_policy)
-        )
-    except aoss.exceptions.ConflictException:
-        pass
-
-    # Create collection
-    try:
-        resp = aoss.create_collection(name=OS_COLLECTION, type='VECTORSEARCH')
-        collection_id = resp['createCollectionDetail']['id']
-        print(f"  Collection created (id: {collection_id}), waiting for ACTIVE state...")
-        # Wait up to 10 minutes for collection to become active
-        for _ in range(60):
-            time.sleep(10)
-            detail = aoss.batch_get_collection(names=[OS_COLLECTION])['collectionDetails']
-            if detail and detail[0]['status'] == 'ACTIVE':
-                endpoint = detail[0]['collectionEndpoint']
-                print(f"  ✅ OpenSearch Collection: {endpoint}")
-                print(f"\n  ⭐ Add this to .env:\n  OPENSEARCH_ENDPOINT={endpoint}")
-                return endpoint
-        print("  ⚠️  Collection still creating — check AWS Console and set OPENSEARCH_ENDPOINT manually.")
-    except aoss.exceptions.ConflictException:
-        # Collection exists — get its endpoint
-        detail = aoss.batch_get_collection(names=[OS_COLLECTION])['collectionDetails']
-        if detail:
-            endpoint = detail[0].get('collectionEndpoint', '')
-            print(f"  Already exists: {endpoint}")
-            return endpoint
+def provision_qdrant():
+    """Create the Qdrant collection on the server at QDRANT_URL."""
+    url = os.getenv('QDRANT_URL')
+    print("\n[Qdrant] Creating collection...")
+    if not url:
+        print("  ⚠️  QDRANT_URL not set — start Qdrant and re-run, or let the worker create it.")
+        return None
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'backend'))
+    from services.vector_service import ensure_collection_exists
+    ensure_collection_exists()
+    print(f"  ✅ Qdrant: {url}")
+    return url
 
 
 if __name__ == '__main__':
@@ -210,10 +130,10 @@ if __name__ == '__main__':
     provision_s3()
     provision_dynamodb()
     queue_url = provision_sqs()
-    os_endpoint = provision_opensearch()
+    qdrant_url = provision_qdrant()
     print("\n" + "=" * 55)
     print("  ✅ All AWS resources provisioned!")
     print("=" * 55)
     print(f"\n📋 Copy these into your .env:")
     print(f"  SQS_QUEUE_URL={queue_url or 'see above'}")
-    print(f"  OPENSEARCH_ENDPOINT={os_endpoint or 'see above'}")
+    print(f"  QDRANT_URL={qdrant_url or 'see above'}")

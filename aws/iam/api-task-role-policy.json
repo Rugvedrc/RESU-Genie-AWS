@@ -44,25 +44,16 @@
             "Resource": "arn:aws:dynamodb:us-east-1:ACCOUNT_ID:table/resu-genie-metadata"
         },
         {
-            "_comment": "Bedrock: API calls Claude for chat responses only.",
+            "_comment": "Bedrock: API calls Amazon Nova for chat responses only.",
             "Sid": "BedrockChatOnly",
             "Effect": "Allow",
             "Action": [
                 "bedrock:InvokeModel"
             ],
             "Resource": [
-                "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-sonnet-20240229-v1:0",
+                "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0",
                 "arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v2:0"
             ]
-        },
-        {
-            "_comment": "OpenSearch Serverless: API queries for RAG (chat context retrieval).",
-            "Sid": "OpenSearchQuery",
-            "Effect": "Allow",
-            "Action": [
-                "aoss:APIAccessAll"
-            ],
-            "Resource": "arn:aws:aoss:us-east-1:ACCOUNT_ID:collection/*"
         },
         {
             "_comment": "Secrets Manager: retrieve runtime config if needed.",

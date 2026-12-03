@@ -5,7 +5,7 @@ services:
   # ECS API SERVICE (Flask + Gunicorn)
   # Handles: presign URLs, job submission, chat, status polling
   # IAM Needs: s3:PutObject (presign only), sqs:SendMessage,
-  #            dynamodb:GetItem, bedrock:InvokeModel, es:ESHttp*
+  #            dynamodb:GetItem, bedrock:InvokeModel
   # ============================================================
   api:
     build:
@@ -17,11 +17,13 @@ services:
       - .env
     environment:
       - APP_ENV=development
+      - QDRANT_URL=http://qdrant:6333
     volumes:
       - ./backend:/app # hot-reload in dev
     restart: unless-stopped
     depends_on:
       - localstack
+      - qdrant
     healthcheck:
       test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health')" ]
       interval: 30s
@@ -31,10 +33,10 @@ services:
 
   # ============================================================
   # ECS WORKER SERVICE (SQS Consumer)
-  # Handles: download from S3, Bedrock parsing, OpenSearch embed
+  # Handles: download from S3, Bedrock parsing, Qdrant embed
   # IAM Needs: sqs:ReceiveMessage + DeleteMessage,
   #            s3:GetObject (raw/), s3:PutObject (results/),
-  #            dynamodb:PutItem, bedrock:InvokeModel, es:ESHttp*
+  #            dynamodb:PutItem, bedrock:InvokeModel
   # Note: DIFFERENT task role from API service (least privilege)
   # ============================================================
   worker:
@@ -45,12 +47,14 @@ services:
       - .env
     environment:
       - APP_ENV=development
+      - QDRANT_URL=http://qdrant:6333
     volumes:
       - ./backend:/app
     restart: unless-stopped
     depends_on:
       - api
       - localstack
+      - qdrant
 
   # ============================================================
   # FRONTEND (Nginx serving Vite build)
@@ -82,5 +86,17 @@ services:
       - localstack_data:/var/lib/localstack
     restart: unless-stopped
 
+  # ============================================================
+  # QDRANT — Vector database
+  # ============================================================
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
 volumes:
+  qdrant_data:
   localstack_data:

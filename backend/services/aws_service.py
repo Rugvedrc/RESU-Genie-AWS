@@ -92,7 +92,7 @@ def publish_processing_job(resume_id: str, s3_key: str, filename: str, user_meta
     The ECS worker (or Lambda) will pick this up and:
       1. Download the file from S3
       2. Parse with Bedrock
-      3. Embed chunks into OpenSearch
+      3. Embed chunks into Qdrant
       4. Save metadata to DynamoDB
       5. Update job status
 

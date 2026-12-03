@@ -20,8 +20,8 @@ const STEPS = [
     { id: 1, label: 'Requesting presigned S3 URL', icon: Cloud, color: '#4f6ef7', detail: 'API generates a time-limited signed URL so your browser uploads directly to S3' },
     { id: 2, label: 'Uploading directly to S3', icon: Upload, color: '#8b5cf6', detail: 'Your file is sent straight to AWS S3 — never passes through the API server' },
     { id: 3, label: 'Queuing processing job via SQS', icon: RefreshCw, color: '#06b6d4', detail: 'A job is published to SQS. The ECS Worker picks it up asynchronously.' },
-    { id: 4, label: 'Parsing with Bedrock (Claude 3)', icon: Cpu, color: '#22c55e', detail: 'ECS Worker calls Claude 3 Sonnet to extract structured resume data' },
-    { id: 5, label: 'Indexing vectors in OpenSearch', icon: Database, color: '#f59e0b', detail: 'Chunks are embedded (Titan v2) and indexed for vector search' },
+    { id: 4, label: 'Parsing with Bedrock (Amazon Nova)', icon: Cpu, color: '#22c55e', detail: 'ECS Worker calls Amazon Nova to extract structured resume data' },
+    { id: 5, label: 'Indexing vectors in Qdrant', icon: Database, color: '#f59e0b', detail: 'Chunks are embedded (Titan v2) and indexed for vector search' },
     { id: 6, label: 'Saving metadata to DynamoDB', icon: Database, color: '#8b5cf6', detail: 'Scores and metadata saved to DynamoDB' },
     { id: 7, label: 'Analysis complete!', icon: CheckCircle, color: '#22c55e', detail: 'Redirecting to your visual report…' },
 ]

@@ -1,11 +1,11 @@
 # ResuGenie: AI Resume Parser, ATS Scorer and RAG Chat on AWS Bedrock
 
 <!-- overview -->
-**ResuGenie is a resume intelligence platform** that parses PDF/DOCX resumes, scores them, compares them with job descriptions and answers questions using retrieval-augmented generation (RAG). Built with Flask, React, Amazon Bedrock, OpenSearch Serverless, SQS, DynamoDB, S3 and ECS.
+**ResuGenie is a resume intelligence platform** that parses PDF/DOCX resumes, scores them, compares them with job descriptions and answers questions using retrieval-augmented generation (RAG). Built with Flask, React, Amazon Bedrock, Qdrant, SQS, DynamoDB, S3 and ECS.
 
 <!-- /overview -->
 
-> **A production-grade, AWS-native full-stack application** that uploads, parses, scores, and enables RAG chat on any resume — powered by AWS Bedrock AI, OpenSearch vector search, SQS async processing, and a modern React frontend with dark/light mode.
+> **A production-grade, AWS-hosted full-stack application** that uploads, parses, scores, and enables RAG chat on any resume — powered by AWS Bedrock AI, Qdrant vector search, SQS async processing, and a modern React frontend with dark/light mode.
 
 ---
 
@@ -34,10 +34,10 @@
 |---|---|
 | **Resume Upload** | Drag-and-drop PDF or DOCX. Browser uploads **directly to S3** via a presigned PUT URL — the API server never touches the raw file bytes. |
 | **Async AI Processing** | After upload, an SQS message triggers an ECS Worker that runs the full Bedrock AI pipeline independently of the API. |
-| **AI Parsing** | AWS Bedrock Claude 3 Sonnet extracts every field from the resume into a structured JSON schema — personal info, experience, education, skills, projects, certifications. |
+| **AI Parsing** | Amazon Nova on AWS Bedrock extracts every field from the resume into a structured JSON schema — personal info, experience, education, skills, projects, certifications. |
 | **10-Dimension Scoring** | Overall, ATS Compatibility, Experience Relevance, Skills Match, Education, Presentation, Impact Metrics, Keywords, Readability, Completeness — all scored 0–100 by the LLM. |
 | **Visual Dashboard** | Radar chart, horizontal bar chart, doughnut chart, animated SVG score rings, work experience timeline, and skill chip grid — all rendered with real Chart.js. |
-| **RAG Chat** | Ask anything about the candidate. Titan Embed v2 embeds the question → OpenSearch k-NN finds the top-5 relevant resume chunks → Claude 3 Sonnet constructs an answer with source citations. |
+| **RAG Chat** | Ask anything about the candidate. Titan Embed v2 embeds the question → Qdrant finds the top-5 relevant resume chunks → Amazon Nova constructs an answer with source citations. |
 | **JD Fit Analysis** | Paste any job description — Bedrock compares it against the resume and returns a fit score (0–100), verdict, matched/partial/missing skills, and a hiring recommendation. |
 | **Resume Vault** | All processed resumes stored in DynamoDB — browse, compare scores, open any for full analysis or chat. |
 | **Dark / Light Mode** | System-wide theme toggle in the navbar, persisted to `localStorage`. |
@@ -54,15 +54,15 @@
 | Web Framework | **Flask** (Python 3.11+) | REST API, route handling |
 | WSGI Server | **Gunicorn** | Production-grade HTTP serving |
 | AWS SDK | **boto3** | All AWS service calls |
-| LLM | **AWS Bedrock — Claude 3 Sonnet** (`anthropic.claude-3-sonnet-20240229-v1:0`) | Resume parsing, RAG chat, JD fit analysis |
+| LLM | **AWS Bedrock — Amazon Nova Lite** (`amazon.nova-lite-v1:0`) | Resume parsing, RAG chat, JD fit analysis |
 | Embeddings | **AWS Bedrock — Titan Embed Text v2** (`amazon.titan-embed-text-v2:0`) | 1024-dimension text embeddings |
-| Vector Search | **AWS OpenSearch Serverless** | HNSW k-NN index, cosine similarity |
+| Vector Search | **Qdrant** | HNSW index, cosine similarity |
 | Queue | **AWS SQS** + Dead Letter Queue | Async job decoupling |
 | Object Storage | **AWS S3** | Raw resume files + result JSON |
 | Metadata Store | **AWS DynamoDB** | Job status, resume metadata |
 | PDF Extraction | **PyMuPDF** (`fitz`) | Text extraction from PDF files |
 | DOCX Extraction | **python-docx** | Text extraction from Word files |
-| Auth | **requests-aws4auth** | SigV4 signing for OpenSearch |
+| Vector client | **qdrant-client** | Qdrant API access |
 | CORS | **flask-cors** | Cross-origin API access |
 
 ### Frontend
@@ -90,8 +90,7 @@
 | **S3** | Resume storage (`raw/`) + analysis results (`results/`) + frontend SPA hosting |
 | **SQS** | Async job queue with DLQ and redrive policy (3 retries) |
 | **DynamoDB** | Resume metadata + job status (`PAY_PER_REQUEST`, 90-day TTL) |
-| **Bedrock** | Managed LLM inference — Claude 3 Sonnet + Titan Embed v2 |
-| **OpenSearch Serverless** | Serverless vector search (VECTORSEARCH collection type) |
+| **Bedrock** | Managed LLM inference — Amazon Nova + Titan Embed v2 |
 | **CloudFront** | CDN for React SPA — edge caching, DDoS protection |
 | **ALB** | Application Load Balancer for ECS API service |
 | **CloudWatch Logs** | Container log aggregation and metric monitoring |
@@ -135,9 +134,9 @@
 │  │  POST /api/upload/presign   │    │  Per SQS message:                │ │
 │  │  POST /api/upload/complete  │    │  1. S3.GetObject → raw file      │ │
 │  │  GET  /api/status/:id       │    │  2. PyMuPDF / python-docx        │ │
-│  │  POST /api/chat             │    │  3. Bedrock Claude 3: parse      │ │
+│  │  POST /api/chat             │    │  3. Bedrock Nova: parse          │ │
 │  │  POST /api/jd-fit           │    │  4. Bedrock Titan v2: embed      │ │
-│  │  GET  /api/resumes          │    │  5. OpenSearch: bulk index       │ │
+│  │  GET  /api/resumes          │    │  5. Qdrant: upsert vectors       │ │
 │  │  GET  /api/health           │    │  6. S3.PutObject results/        │ │
 │  │                             │    │  7. DynamoDB: status = complete  │ │
 │  │  IAM Permissions:           │    │  8. SQS.DeleteMessage (ack)      │ │
@@ -145,10 +144,10 @@
 │  │  · sqs:SendMessage          │    │  IAM Permissions:                │ │
 │  │  · dynamodb:GetItem/Scan    │    │  · sqs:ReceiveMessage+Delete     │ │
 │  │  · bedrock:InvokeModel      │    │  · s3:GetObject(raw/)            │ │
-│  │  · aoss:APIAccessAll        │    │  · s3:PutObject(results/)        │ │
+│  │  · Qdrant: API key          │    │  · s3:PutObject(results/)        │ │
 │  └──────────────┬──────────────┘    │  · dynamodb:PutItem              │ │
 │                 │                   │  · bedrock:InvokeModel           │ │
-└─────────────────┼───────────────────│  · aoss:APIAccessAll             │ │
+└─────────────────┼───────────────────│  · Qdrant: API key               │ │
                   │                   └──────────────────────────────────┘ │
                   │                                                         │
      ┌────────────┼────────────────────────────────────────────┐
@@ -167,14 +166,14 @@
      │  └────────────────┘  └──────────────┘  └─────────────┘ │
      │                                                          │
      │  ┌─────────────────────────┐  ┌───────────────────────┐ │
-     │  │   AWS Bedrock           │  │  OpenSearch Serverless │ │
-     │  │                         │  │  (VECTORSEARCH)        │ │
-     │  │  Claude 3 Sonnet:       │  │                        │ │
-     │  │  · Parse resume → JSON  │  │  Index mapping:        │ │
-     │  │  · RAG chat answers     │  │  · knn_vector: 1024 d  │ │
-     │  │  · JD fit analysis      │  │  · HNSW: cosinesimil   │ │
+     │  │   AWS Bedrock           │  │  Qdrant                │ │
+     │  │                         │  │  (vector DB)           │ │
+     │  │  Amazon Nova:           │  │                        │ │
+     │  │  · Parse resume → JSON  │  │  Collection:           │ │
+     │  │  · RAG chat answers     │  │  · vectors: 1024 d     │ │
+     │  │  · JD fit analysis      │  │  · HNSW: cosine        │ │
      │  │                         │  │  · Filter by resume_id │ │
-     │  │  Titan Embed v2:        │  │  · SigV4 auth (aoss)   │ │
+     │  │  Titan Embed v2:        │  │  · API key auth        │ │
      │  │  · 1024-dim embeddings  │  │                        │ │
      │  │  · Query + index time   │  │  Chunking: 500 words   │ │
      │  │  · IAM auth, no key     │  │  Overlap: 50 words     │ │
@@ -229,9 +228,9 @@ Step 9   Worker extracts text:
          · PDF:  PyMuPDF  (fitz.open)
          · DOCX: python-docx (Document.paragraphs)
 
-Step 10  Worker → Bedrock Claude 3 Sonnet:
+Step 10  Worker → Bedrock Amazon Nova:
          · Sends resume text + structured JSON schema prompt
-         · Claude returns: { personal_info, experience, education, skills,
+         · Nova returns: { personal_info, experience, education, skills,
                              certifications, projects, scores, strengths,
                              improvements, keyword_analysis, career_level,
                              recommended_roles }
@@ -239,7 +238,7 @@ Step 10  Worker → Bedrock Claude 3 Sonnet:
 Step 11  Worker → Bedrock Titan Embed v2 (for each 500-word chunk):
          · Chunk text with 50-word overlap
          · Get 1024-dim embedding vector
-         · Store to OpenSearch via bulk API
+         · Upsert to Qdrant
 
 Step 12  Worker → S3.PutObject: results/<resume_id>/analysis.json
          (Full parsed result stored here — DynamoDB item size limit is 400KB)
@@ -277,14 +276,14 @@ API → Bedrock Titan Embed v2
      Output: 1024-dim float[] vector
        │
        ▼
-API → OpenSearch k-NN search
+API → Qdrant search
      Query:  knn vector match on ‹embedding›
      Filter: resume_id = <this resume only>   ← multi-tenant isolation
      top_k:  5 most semantically similar chunks
      Returns: [ { text, score, chunk_index }, ... ]
        │
        ▼
-API → Bedrock Claude 3 Sonnet (Messages API)
+API → Bedrock Amazon Nova (Converse API)
      System: "You are RESU-GENIE, an expert AI career counselor..."
      Context: 5 retrieved resume chunks (with relevance scores)
      History: last 10 conversation turns (injected as messages[])
@@ -315,14 +314,14 @@ API → Bedrock Titan Embed v2
      Output: 1024-dim JD embedding vector
        │
        ▼
-API → OpenSearch k-NN search
+API → Qdrant search
      Finds top 8 resume chunks most relevant to the JD
      Filter: resume_id = <this resume>
        │
        ▼
-API → Bedrock Claude 3 Sonnet
+API → Bedrock Amazon Nova
      Prompt: JD text + retrieved resume context
-     Claude returns JSON:
+     Nova returns JSON:
      {
        fit_score:            0-100 integer,
        verdict:              "Strong Fit" | "Good Fit" | "Partial Fit" | "Low Fit",
@@ -372,15 +371,15 @@ Frontend renders: score ring + verdict banner + skill grids + dimension bars
 - **`PAY_PER_REQUEST`** billing — no capacity planning needed
 - **90-day TTL** — items auto-expire via the `ttl` epoch timestamp field
 
-### Bedrock — Claude 3 Sonnet
+### Bedrock — Amazon Nova
 
-- **Model ID:** `anthropic.claude-3-sonnet-20240229-v1:0`
-- **API style:** Messages API (not legacy text completion)
+- **Model ID:** `amazon.nova-lite-v1:0`
+- **API style:** Converse API
 - **Resume parsing:** `temperature=0.1` (deterministic), `max_tokens=4096`
 - **RAG chat:** `temperature=0.3` (slightly creative), `max_tokens=1024`
 - **JD Fit:** `temperature=0.2`, `max_tokens=1024`
-- **JSON extraction:** Claude's response is trimmed between first `{` and last `}` — handles any surrounding explanation text.
-- **IAM auth** via boto3 — no Anthropic API key required. Model access must be enabled in the Bedrock console.
+- **JSON extraction:** The model's response is trimmed between first `{` and last `}` — handles any surrounding explanation text.
+- **IAM auth** via boto3 — no separate LLM API key required. Model access must be enabled in the Bedrock console.
 
 ### Bedrock — Titan Embed Text v2
 
@@ -390,17 +389,15 @@ Frontend renders: score ring + verdict banner + skill grids + dimension bars
 - **Input limit:** 8192 tokens
 - **Used at:** index time (each 500-word chunk) and query time (each user question or JD text)
 
-### OpenSearch Serverless — Vector Search
+### Qdrant — Vector Search
 
-- **Collection type:** `VECTORSEARCH`
-- **Index name:** `resu-genie-vectors`
-- **Vector field:** `embedding` — 1024-dim `knn_vector`
-- **Algorithm:** HNSW (Hierarchical Navigable Small World)
-- **Metric:** `cosinesimil` (cosine similarity)
-- **Parameters:** `ef_construction=128`, `m=24`
-- **Multi-tenant isolation:** Every chunk document has a `resume_id` field. All queries use a `bool.filter` on `resume_id` — each resume's chunks are isolated without needing separate indexes.
-- **Auth:** AWS SigV4 signing via `requests-aws4auth` with `service='aoss'`
-- **Chunking strategy:** 500 words per chunk, 50-word overlap — ensures no context is lost at boundaries
+- **Collection:** `resu-genie-vectors` (`QDRANT_COLLECTION`)
+- **Vectors:** 1024 dimensions, cosine distance
+- **Algorithm:** HNSW with `m=24`, `ef_construct=128`
+- **Resume isolation:** each point has a `resume_id` payload with a keyword index; every query and delete filters on it
+- **Idempotent indexing:** deterministic point IDs, so an SQS redelivery overwrites instead of duplicating
+- **Auth:** `QDRANT_API_KEY` for a secured server or Qdrant Cloud (store it in Secrets Manager)
+- **Chunking strategy:** 500 words per chunk, 50-word overlap
 
 ---
 
@@ -436,8 +433,8 @@ boto3 Credential Provider Chain:
 
 | Role | Attached To | Permissions Granted |
 |---|---|---|
-| `resu-genie-api-task-role` | Flask API service | `s3:PutObject` (presign only), `sqs:SendMessage`, `dynamodb:GetItem`, `dynamodb:Scan`, `bedrock:InvokeModel`, `aoss:APIAccessAll` |
-| `resu-genie-worker-task-role` | SQS Worker service | `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `s3:GetObject` (raw/), `s3:PutObject` (results/), `dynamodb:PutItem`, `bedrock:InvokeModel`, `aoss:APIAccessAll` |
+| `resu-genie-api-task-role` | Flask API service | `s3:PutObject` (presign only), `sqs:SendMessage`, `dynamodb:GetItem`, `dynamodb:Scan`, `bedrock:InvokeModel` |
+| `resu-genie-worker-task-role` | SQS Worker service | `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `s3:GetObject` (raw/), `s3:PutObject` (results/), `dynamodb:PutItem`, `bedrock:InvokeModel` |
 | `ecsTaskExecutionRole` | Both services | `ecr:GetAuthorizationToken`, `ecr:BatchGetImage`, `logs:CreateLogStream`, `logs:PutLogEvents` |
 
 Note: The API cannot consume SQS. The Worker cannot send SQS. Neither can delete S3 objects or DynamoDB tables. This is the **principle of least privilege** applied at the service level.
@@ -467,7 +464,7 @@ RESU-Genie_AWS/
 │       └── deploy.yml                # GitHub Actions: test → ECR push → ECS rolling update
 │
 ├── aws/
-│   ├── provision.py                  # One-time provisioner: S3 + SQS + DynamoDB + OpenSearch
+│   ├── provision.py                  # One-time provisioner: S3 + SQS + DynamoDB + Qdrant
 │   ├── deploy.sh                     # Manual deploy: docker build → ECR push → ECS update
 │   ├── task_definition.py            # ECS task definition JSON generator
 │   └── iam/
@@ -479,8 +476,8 @@ RESU-Genie_AWS/
 │   │     POST /api/upload/presign    #   Generate S3 presigned PUT URL
 │   │     POST /api/upload/complete   #   Publish SQS job + save DynamoDB pending
 │   │     GET  /api/status/:id        #   Poll job status → load result from S3
-│   │     POST /api/chat              #   RAG: Titan embed → OpenSearch → Claude
-│   │     POST /api/jd-fit            #   JD comparison: embed JD → fetch chunks → Claude
+│   │     POST /api/chat              #   RAG: Titan embed → Qdrant → Nova
+│   │     POST /api/jd-fit            #   JD comparison: embed JD → fetch chunks → Nova
 │   │     GET  /api/resumes           #   DynamoDB scan → list all resume metadata
 │   │     GET  /api/health            #   Health check endpoint
 │   │
@@ -488,13 +485,13 @@ RESU-Genie_AWS/
 │   │     flask, flask-cors, gunicorn
 │   │     boto3, botocore
 │   │     PyMuPDF (fitz), python-docx
-│   │     opensearch-py, requests-aws4auth
+│   │     qdrant-client
 │   │     python-dotenv
 │   │
 │   ├── services/
 │   │   ├── aws_service.py            # S3 presign, SQS publish, DynamoDB CRUD, S3 result I/O
-│   │   ├── bedrock_service.py        # Claude 3 (parse + chat + JD-fit), Titan Embed v2
-│   │   ├── vector_service.py         # OpenSearch: index creation, bulk insert, k-NN query
+│   │   ├── bedrock_service.py        # Amazon Nova (parse + chat + JD-fit), Titan Embed v2
+│   │   ├── vector_service.py         # Qdrant: collection, upsert, filtered search
 │   │   ├── parser_service.py         # Text extraction: PyMuPDF + python-docx
 │   │   └── ai_service.py             # Shared AI utilities
 │   │
@@ -581,17 +578,18 @@ DYNAMODB_TABLE_NAME=resu-genie-metadata
 # BEDROCK — IAM auth only, no API key needed
 # Enable both models in AWS Console:
 # Bedrock → Model Access → Request Access
-#   ✅ Anthropic Claude 3 Sonnet
+#   ✅ Amazon Nova Lite
 #   ✅ Amazon Titan Embeddings V2
 # ──────────────────────────────────────────
-BEDROCK_LLM_MODEL=anthropic.claude-3-sonnet-20240229-v1:0
+BEDROCK_LLM_MODEL=amazon.nova-lite-v1:0
 BEDROCK_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0
 
 # ──────────────────────────────────────────
-# OPENSEARCH SERVERLESS — fill after provisioner
+# QDRANT
 # ──────────────────────────────────────────
-OPENSEARCH_ENDPOINT=         # e.g. https://abc123xyz.us-east-1.aoss.amazonaws.com
-OPENSEARCH_INDEX_NAME=resu-genie-vectors
+QDRANT_URL=http://localhost:6333
+QDRANT_API_KEY=              # only for a secured server or Qdrant Cloud
+QDRANT_COLLECTION=resu-genie-vectors
 ```
 
 ---
@@ -653,16 +651,18 @@ aws configure
 
 # 2. Enable Bedrock model access
 # AWS Console → Bedrock → Model access → Request access:
-#   ✅ Anthropic Claude 3 Sonnet
+#   ✅ Amazon Nova Lite
 #   ✅ Amazon Titan Embeddings V2
 
-# 3. Provision all AWS infrastructure (run once)
+# 3. Start Qdrant, then provision AWS infrastructure (run once)
+docker compose up -d qdrant
+#    Set QDRANT_URL in .env first
 python aws/provision.py
-# Copy the output: SQS_QUEUE_URL and OPENSEARCH_ENDPOINT
+# Copy the output: SQS_QUEUE_URL
 
 # 4. Update .env with outputs from provisioner
 SQS_QUEUE_URL=<from step 3>
-OPENSEARCH_ENDPOINT=<from step 3>
+QDRANT_URL=http://localhost:6333
 
 # 5. Start all three services
 python backend/app.py &
@@ -677,7 +677,7 @@ cd frontend && npm run dev
 ### Phase 1 — Provision Infrastructure
 
 ```bash
-# Run once — creates S3, SQS + DLQ, DynamoDB, OpenSearch Serverless
+# Run once — creates S3, SQS + DLQ, DynamoDB, Qdrant
 python aws/provision.py
 
 # Or manually:
@@ -952,9 +952,9 @@ Health check — used by ALB.
   "status": "healthy",
   "version": "2.0.0",
   "architecture": {
-    "llm": "AWS Bedrock (Claude 3 Sonnet)",
+    "llm": "AWS Bedrock (Amazon Nova)",
     "embeddings": "AWS Bedrock (Titan Embed v2)",
-    "vector_db": "AWS OpenSearch Serverless",
+    "vector_db": "Qdrant",
     "queue": "AWS SQS + DLQ",
     "storage": "AWS S3 (presigned PUT upload)",
     "metadata": "AWS DynamoDB"
@@ -1022,7 +1022,7 @@ Old CSS variable names (`--text-primary`, `--text-secondary`, `--text-muted`, `-
 
 ---
 
-*Built with AWS Bedrock · OpenSearch Serverless · ECS Fargate · React · Vite*
+*Built with AWS Bedrock · Qdrant · ECS Fargate · React · Vite*
 
 ## FAQ
 
@@ -1032,7 +1032,7 @@ It turns a resume into structured data, gives 10 scores, checks fit against a jo
 
 ### Which LLM and embeddings does it use?
 
-Claude 3 Sonnet and Titan Text Embeddings v2 through Amazon Bedrock.
+Amazon Nova and Titan Text Embeddings v2 through Amazon Bedrock.
 
 ### Does it need AWS keys in production?
 

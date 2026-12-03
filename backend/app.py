@@ -4,7 +4,7 @@ AWS-native architecture:
   - Frontend uploads DIRECTLY to S3 via presigned PUT URL
   - API orchestrates: issues presigned URL + publishes SQS job
   - Worker (separate ECS task) does the heavy AI processing
-  - Chat and JD-Fit use OpenSearch vector search + Bedrock Claude
+  - Chat and JD-Fit use Qdrant vector search + Amazon Nova on Bedrock
 """
 
 import os
@@ -25,7 +25,9 @@ from services.aws_service import (
     save_job_status
 )
 from services.vector_service import query_similar_chunks
-from services.bedrock_service import get_embedding, chat_with_context
+from services.bedrock_service import (
+    get_embedding, chat_with_context, invoke_llm, extract_json
+)
 
 
 # ===========================
@@ -43,9 +45,9 @@ def health():
         "status": "healthy",
         "version": "2.0.0",
         "architecture": {
-            "llm": "AWS Bedrock (Claude 3 Sonnet)",
+            "llm": "AWS Bedrock (Amazon Nova)",
             "embeddings": "AWS Bedrock (Titan Embed v2)",
-            "vector_db": "AWS OpenSearch Serverless",
+            "vector_db": "Qdrant",
             "queue": "AWS SQS + DLQ",
             "storage": "AWS S3 (presigned PUT upload)",
             "metadata": "AWS DynamoDB"
@@ -129,7 +131,7 @@ def job_status(resume_id):
 
 @app.route('/api/chat', methods=['POST'])
 def chat():
-    """RAG chat: Titan embed → OpenSearch k-NN → Bedrock Claude."""
+    """RAG chat: Titan embed → Qdrant search → Amazon Nova."""
     data = request.get_json() or {}
     message = data.get('message', '')
     resume_id = data.get('resume_id', '')
@@ -158,11 +160,8 @@ def jd_fit():
     Compare a loaded resume against a pasted job description.
     Returns fit_score, verdict, matched/missing/partial skills,
     dimension_scores, and a personalized recommendation.
-    Uses Bedrock Claude to compare JD vs resume context.
+    Uses Amazon Nova on Bedrock to compare JD vs resume context.
     """
-    import json as _json
-    from services.bedrock_service import _bedrock_client, LLM_MODEL
-
     data = request.get_json() or {}
     jd_text = data.get('jd_text', '').strip()
     resume_id = data.get('resume_id', '')
@@ -177,7 +176,6 @@ def jd_fit():
         resume_chunks = query_similar_chunks(resume_id, jd_embedding, top_k=8)
         context = "\n\n".join(c['text'] for c in resume_chunks)
 
-        client = _bedrock_client()
         prompt = f"""You are a senior technical recruiter evaluating whether a candidate's resume matches a job description.
 
 Job Description:
@@ -205,22 +203,10 @@ Analyze the match carefully. Return ONLY valid JSON with exactly these keys:
   "recommendation": "<3-4 sentence hiring recommendation for the recruiter>"
 }}"""
 
-        body = _json.dumps({
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 1024,
-            "temperature": 0.2,
-            "messages": [{"role": "user", "content": prompt}]
-        })
-        resp = client.invoke_model(
-            modelId=LLM_MODEL,
-            contentType='application/json',
-            accept='application/json',
-            body=body
+        reply = invoke_llm(
+            [{"role": "user", "content": prompt}], max_tokens=1024, temperature=0.2
         )
-        content = _json.loads(resp['body'].read())['content'][0]['text']
-        start = content.find('{')
-        end = content.rfind('}') + 1
-        result = _json.loads(content[start:end])
+        result = extract_json(reply["text"])
         return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -258,9 +244,9 @@ if __name__ == '__main__':
     debug = os.getenv('APP_ENV', 'development') == 'development'
     print(f"\n{'='*55}")
     print(f"  RESU-GENIE API v2.0")
-    print(f"  LLM:       AWS Bedrock (Claude 3 Sonnet)")
+    print(f"  LLM:       AWS Bedrock (Amazon Nova)")
     print(f"  Embeddings: AWS Bedrock (Titan Embed v2)")
-    print(f"  VectorDB:  AWS OpenSearch Serverless")
+    print(f"  VectorDB:  Qdrant")
     print(f"  Queue:     AWS SQS + DLQ")
     print(f"{'='*55}\n")
     app.run(host='0.0.0.0', port=port, debug=debug)
